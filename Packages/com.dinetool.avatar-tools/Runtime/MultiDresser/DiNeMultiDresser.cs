@@ -45,6 +45,8 @@ public class DiNeMultiDresser : MonoBehaviour, VRC.SDKBase.IEditorOnly
         public List<string> labels = new List<string>();
         public List<Texture2D> icons = new List<Texture2D>();
         public List<LinkedGroup> linkedObjects = new List<LinkedGroup>();
+        // 이 버튼을 고르면 꺼지는 오브젝트. 목록에 넣지 않은 다른 버튼에서는 자동으로 켜진다.
+        public List<LinkedGroup> hiddenObjects = new List<LinkedGroup>();
         public List<ShapeKeyMeshList>  perButtonShapeKeyStates  = new List<ShapeKeyMeshList>();
         public List<MaterialSwapList>  perButtonMaterialSwaps   = new List<MaterialSwapList>();
         // 레거시: 더 이상 생성에 쓰지 않는다. Dresser Plus 등 외부 패키지 컴파일 호환용으로만 남겨 둔다.
@@ -56,6 +58,7 @@ public class DiNeMultiDresser : MonoBehaviour, VRC.SDKBase.IEditorOnly
             while (labels.Count < size)                 labels.Add("");
             while (icons.Count < size)                  icons.Add(null);
             while (linkedObjects.Count < size)          linkedObjects.Add(new LinkedGroup());
+            while (hiddenObjects.Count < size)          hiddenObjects.Add(new LinkedGroup());
             while (perButtonShapeKeyStates.Count < size) perButtonShapeKeyStates.Add(new ShapeKeyMeshList());
             while (perButtonMaterialSwaps.Count < size)  perButtonMaterialSwaps.Add(new MaterialSwapList());
         }
@@ -67,8 +70,31 @@ public class DiNeMultiDresser : MonoBehaviour, VRC.SDKBase.IEditorOnly
             labels.RemoveAt(index);
             icons.RemoveAt(index);
             if (index < linkedObjects.Count)           linkedObjects.RemoveAt(index);
+            if (index < hiddenObjects.Count)           hiddenObjects.RemoveAt(index);
             if (index < perButtonShapeKeyStates.Count) perButtonShapeKeyStates.RemoveAt(index);
             if (index < perButtonMaterialSwaps.Count)  perButtonMaterialSwaps.RemoveAt(index);
+        }
+
+        /// <summary>
+        /// buttonIdx 를 골랐을 때 '함께 꺼질 오브젝트'의 켜짐 상태. 의상/함께 켜질 오브젝트보다 나중에 적용한다.
+        /// 지금 버튼에서 끄지 않는 오브젝트는 켜되, 의상/함께 켜질 오브젝트이기도 하면 그쪽 규칙에 맡긴다.
+        /// </summary>
+        public Dictionary<GameObject, bool> GetHiddenObjectStates(int buttonIdx)
+        {
+            var states = new Dictionary<GameObject, bool>();
+            for (int j = 0; j < hiddenObjects.Count; j++)
+            {
+                if (hiddenObjects[j] == null) continue;
+                foreach (var go in hiddenObjects[j].objects)
+                {
+                    if (go == null) continue;
+                    if (j == buttonIdx) states[go] = false;
+                    else if (!states.ContainsKey(go) && !targets.Contains(go) &&
+                             !linkedObjects.Exists(group => group != null && group.objects.Contains(go)))
+                        states[go] = true;
+                }
+            }
+            return states;
         }
     }
 
@@ -837,6 +863,13 @@ public class DiNeMultiDresser : MonoBehaviour, VRC.SDKBase.IEditorOnly
                 AnimationUtility.SetEditorCurve(clip,
                     EditorCurveBinding.FloatCurve(AnimationUtility.CalculateTransformPath(kvp.Key.transform, rootTransform), typeof(GameObject), "m_IsActive"),
                     new AnimationCurve(new Keyframe(0, kvp.Value)));
+            }
+
+            foreach (var kvp in layerData.GetHiddenObjectStates(i))
+            {
+                AnimationUtility.SetEditorCurve(clip,
+                    EditorCurveBinding.FloatCurve(AnimationUtility.CalculateTransformPath(kvp.Key.transform, rootTransform), typeof(GameObject), "m_IsActive"),
+                    new AnimationCurve(new Keyframe(0, kvp.Value ? 1f : 0f)));
             }
 
             // (3) ShapeKeys

@@ -50,7 +50,7 @@ try {
     }
     $obsoleteProbe = Join-Path $probes 'DiNeTransplantRejectAddition.cs'
     if (Test-Path -LiteralPath $obsoleteProbe) { Remove-Item -LiteralPath $obsoleteProbe }
-    $windowFiles = @('DiNeExtraModifierWindow.cs', 'DiNeExtraModifierWindow.Transplant.cs', 'DiNeExtraModifierWindow.Tutorial.cs', 'DiNeVrmUtility.cs', 'DiNeVrmMaterialConverter.cs', 'DiNeVrmPreflight.cs', 'DiNeUniVrmBridge.cs')
+    $windowFiles = @('DiNeExtraModifierWindow.cs', 'DiNeExtraModifierWindow.Transplant.cs', 'DiNeExtraModifierWindow.Tutorial.cs')
     $tutorialFiles = @('DiNeEditorUI.cs', 'DiNeGuidedTutorial.cs', 'DiNeTutorialBubble.cs')
     if ($CompileWindow) {
         foreach ($name in $windowFiles) {

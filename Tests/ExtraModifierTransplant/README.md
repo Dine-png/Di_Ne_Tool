@@ -76,8 +76,8 @@ The utility suite contains **28 tests** covering the direct-target contract:
   records this conservative policy rather than clearing the dirty flag.
 - Rejected invalid inputs leaving the scene untouched.
 
-`-CompileWindow` also compiles the actual main window, transplant panel, existing
-VRM helper implementations and shared asset loader, and adds **2 tests** for
+`-CompileWindow` also compiles the actual main window, transplant panel and shared
+asset loader, and adds **2 tests** for
 complete English/Korean/Japanese text, matching format placeholders, the shared
 `DiNeLang` preference, every literal diagnostic code emitted by the utility,
 absence of the obsolete transform option/selection controls, and the real

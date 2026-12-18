@@ -126,8 +126,12 @@ public partial class DiNeMultiSupporter : Editor
                 { "regenerateIconTip", "현재 아이콘 파일을 다시 캡처해 저장합니다." },
                 { "renameIcon", "이름 바꿔 생성" },
                 { "renameIconTip", "새 이름의 PNG 파일로 생성합니다. 기존 파일은 보존됩니다." },
-                { "linkedObj", "함께 켜질 오브젝트 (Linked):" },
-                { "linkDragHint", "추가 오브젝트 드래그" },
+                { "linkedObj", "함께 켜질 오브젝트" },
+                { "linkedObjTip", "이 의상을 입으면 켜지고, 다른 의상에서는 꺼집니다." },
+                { "linkDragHint", "켤 오브젝트 드래그" },
+                { "hiddenObj", "함께 꺼질 오브젝트" },
+                { "hiddenObjTip", "이 의상을 입으면 꺼지고, 이 칸에 넣지 않은 다른 의상에서는 자동으로 켜집니다." },
+                { "hiddenDragHint", "끌 오브젝트 드래그" },
                 { "skSettings", "쉐이프키 설정 (ShapeKeys)" },
                 { "generate", "🎀 적용 및 생성 (Generate)" },
                 { "cleanup", "🗑 모든 데이터 삭제 (Clean Up)" }, // 추가됨
@@ -174,8 +178,12 @@ public partial class DiNeMultiSupporter : Editor
                 { "regenerateIconTip", "Capture and save the current icon again." },
                 { "renameIcon", "Generate with New Name" },
                 { "renameIconTip", "Generate a new PNG with a different name, preserving existing files." },
-                { "linkedObj", "Linked Objects (Toggle Together):" },
-                { "linkDragHint", "Drag extra objects here" },
+                { "linkedObj", "Turns ON Together" },
+                { "linkedObjTip", "Turns on with this outfit and off with the other outfits." },
+                { "linkDragHint", "Drag objects to turn on" },
+                { "hiddenObj", "Turns OFF Together" },
+                { "hiddenObjTip", "Turns off with this outfit and automatically on with every outfit that does not list it here." },
+                { "hiddenDragHint", "Drag objects to turn off" },
                 { "skSettings", "Shape Key Settings" },
                 { "generate", "🎀 Generate All" },
                 { "cleanup", "🗑 Clean Up All Data" }, // 추가됨
@@ -222,8 +230,12 @@ public partial class DiNeMultiSupporter : Editor
                 { "regenerateIconTip", "現在のアイコンを再撮影して保存します。" },
                 { "renameIcon", "名前を変えて生成" },
                 { "renameIconTip", "既存ファイルを保持し、新しい名前のPNGを生成します。" },
-                { "linkedObj", "連動オブジェクト (Linked):" },
-                { "linkDragHint", "追加オブジェクトをドラッグ" },
+                { "linkedObj", "一緒にONにする対象" },
+                { "linkedObjTip", "この衣装を着るとONになり、他の衣装ではOFFになります。" },
+                { "linkDragHint", "ONにする対象をドラッグ" },
+                { "hiddenObj", "一緒にOFFにする対象" },
+                { "hiddenObjTip", "この衣装を着るとOFFになり、この欄に入れていない他の衣装では自動でONになります。" },
+                { "hiddenDragHint", "OFFにする対象をドラッグ" },
                 { "skSettings", "シェイプキー設定 (ShapeKeys)" },
                 { "generate", "🎀 適用して生成 (Generate)" },
                 { "cleanup", "🗑 全データ削除 (Clean Up)" }, // 추가됨
@@ -632,6 +644,7 @@ public partial class DiNeMultiSupporter : Editor
             if (serializedObject.ApplyModifiedProperties()) toggleMenuChoices?.Invalidate();
             gen.layers[gen.layers.Count - 1].EnsureSize(0);
             gen.layers[gen.layers.Count - 1].linkedObjects.Clear();
+            gen.layers[gen.layers.Count - 1].hiddenObjects.Clear();
             gen.layers[gen.layers.Count - 1].perButtonShapeKeyStates.Clear();
             gen.layers[gen.layers.Count - 1].perButtonMaterialSwaps.Clear();
             gen.layers[gen.layers.Count - 1].layerIcon = null;
@@ -947,51 +960,19 @@ public partial class DiNeMultiSupporter : Editor
 
             if (currentLayerData.linkedObjects.Count > i)
             {
-                int capturedI = i;
-                EditorGUILayout.LabelField(lang["linkedObj"], EditorStyles.miniBoldLabel);
-                for (int j = 0; j < currentLayerData.linkedObjects[i].objects.Count; j++)
-                {
-                    EditorGUILayout.BeginHorizontal();
-                    EditorGUI.BeginChangeCheck();
-                    var linkedObject = (GameObject)EditorGUILayout.ObjectField(currentLayerData.linkedObjects[i].objects[j], typeof(GameObject), true);
-                    if (EditorGUI.EndChangeCheck())
-                    {
-                        Undo.RecordObject(gen, "Change Linked Object");
-                        currentLayerData.linkedObjects[i].objects[j] = linkedObject;
-                        EditorUtility.SetDirty(target);
-                        serializedObject.Update();
-                        if (previewLayerIndex == index && previewButtonIndex == i)
-                            RefreshPreview(gen, currentLayerData);
-                    }
-                    if (GUILayout.Button("-", GUILayout.Width(25)))
-                    {
-                        Undo.RecordObject(gen, "Remove Linked Object");
-                        currentLayerData.linkedObjects[i].objects.RemoveAt(j);
-                        EditorUtility.SetDirty(target);
-                        serializedObject.Update();
-                        if (previewLayerIndex == index && previewButtonIndex == i)
-                            RefreshPreview(gen, currentLayerData);
-                        GUIUtility.ExitGUI();
-                    }
-                    EditorGUILayout.EndHorizontal();
-                }
-
-                Rect subDrop = GUILayoutUtility.GetRect(0, 22, GUILayout.ExpandWidth(true));
-                Color subOriginalColor = GUI.backgroundColor;
-                GUI.backgroundColor = DiNeEditorUI.Mint;
-                GUI.Box(subDrop, lang["linkDragHint"], EditorStyles.helpBox);
-                GUI.backgroundColor = subOriginalColor;
-
-                HandleDragDrop(subDrop, (objs) => {
-                    Undo.RecordObject(gen, "Add Linked Objects");
-                    foreach(var o in objs) currentLayerData.linkedObjects[capturedI].objects.Add(o);
-                    EditorUtility.SetDirty(target);
-                    serializedObject.Update();
-                    if (previewLayerIndex == index && previewButtonIndex == capturedI)
-                        RefreshPreview(gen, currentLayerData);
-                });
+                var onObjects = currentLayerData.linkedObjects[i].objects;
+                var offObjects = currentLayerData.hiddenObjects[i].objects;
+                const float columnGap = 6f;
+                int columnRows = Mathf.Max(onObjects.Count, offObjects.Count);
+                Rect columns = GUILayoutUtility.GetRect(0, 18 + columnRows * 20 + 22, GUILayout.ExpandWidth(true));
+                Rect onColumn = new Rect(columns.x, columns.y, (columns.width - columnGap) / 2f, columns.height);
+                Rect offColumn = new Rect(onColumn.xMax + columnGap, columns.y, onColumn.width, columns.height);
+                DrawObjectColumn(gen, currentLayerData, index, i, onColumn, onObjects,
+                    new GUIContent(lang["linkedObj"], lang["linkedObjTip"]), lang["linkDragHint"]);
+                DrawObjectColumn(gen, currentLayerData, index, i, offColumn, offObjects,
+                    new GUIContent(lang["hiddenObj"], lang["hiddenObjTip"]), lang["hiddenDragHint"]);
                 if (i == FindTutorialOutfit(gen))
-                    DrawTutorialBubble(TutorialStep.LinkedObjects, subDrop);
+                    DrawTutorialBubble(TutorialStep.LinkedObjects, columns);
             }
 
             // 변경 감지 → 미리보기 즉시 갱신
@@ -1050,6 +1031,7 @@ public partial class DiNeMultiSupporter : Editor
                 currentLayerData.labels.Add(go.name);
                 currentLayerData.icons.Add(null);
                 currentLayerData.linkedObjects.Add(new DiNeMultiDresser.LinkedGroup());
+                currentLayerData.hiddenObjects.Add(new DiNeMultiDresser.LinkedGroup());
                 currentLayerData.perButtonShapeKeyStates.Add(new DiNeMultiDresser.ShapeKeyMeshList());
                 currentLayerData.perButtonMaterialSwaps.Add(new DiNeMultiDresser.MaterialSwapList());
                 DiNeMultiIconGenerator.EnsureIcon(currentLayerData, currentLayerData.targets.Count - 1);
@@ -1271,6 +1253,14 @@ public partial class DiNeMultiSupporter : Editor
             layerData.linkedObjects[indexB] = tempLinked;
         }
 
+        // Swap hiddenObjects
+        if (indexA < layerData.hiddenObjects.Count && indexB < layerData.hiddenObjects.Count)
+        {
+            var tempHidden = layerData.hiddenObjects[indexA];
+            layerData.hiddenObjects[indexA] = layerData.hiddenObjects[indexB];
+            layerData.hiddenObjects[indexB] = tempHidden;
+        }
+
         // Swap perButtonShapeKeyStates
         if (indexA < layerData.perButtonShapeKeyStates.Count && indexB < layerData.perButtonShapeKeyStates.Count)
         {
@@ -1286,6 +1276,7 @@ public partial class DiNeMultiSupporter : Editor
         MoveInList(layerData.labels,                 from, to);
         MoveInList(layerData.icons,                  from, to);
         MoveInList(layerData.linkedObjects,           from, to);
+        MoveInList(layerData.hiddenObjects,           from, to);
         MoveInList(layerData.perButtonShapeKeyStates, from, to);
         MoveInList(layerData.perButtonMaterialSwaps,  from, to);
     }
@@ -1349,6 +1340,11 @@ public partial class DiNeMultiSupporter : Editor
             bool next = kvp.Value;
             CapturePreviewObjectState(go);
             SafeSetActive(go, next);
+        }
+        foreach (var kvp in layerData.GetHiddenObjectStates(buttonIdx))
+        {
+            CapturePreviewObjectState(kvp.Key);
+            SafeSetActive(kvp.Key, kvp.Value);
         }
 
         // ── 쉐이프키 ──
@@ -1850,6 +1846,11 @@ public partial class DiNeMultiSupporter : Editor
         foreach (var kvp in linkedMap)
         {
             if (kvp.Key == null) continue;
+            CapturePreviewObjectState(kvp.Key);
+            SafeSetActive(kvp.Key, kvp.Value);
+        }
+        foreach (var kvp in layerData.GetHiddenObjectStates(buttonIdx))
+        {
             CapturePreviewObjectState(kvp.Key);
             SafeSetActive(kvp.Key, kvp.Value);
         }
@@ -2478,6 +2479,47 @@ public partial class DiNeMultiSupporter : Editor
             }
         }
         if (tutorialItem) DrawTutorialBubble(TutorialStep.ShapeKeyValues, shapeSettingsAnchor);
+    }
+
+    // '함께 켜질/꺼질 오브젝트' 한 칸: 제목, 오브젝트 목록, 드래그 영역.
+    private void DrawObjectColumn(DiNeMultiDresser gen, DiNeMultiDresser.DresserLayer layerData, int layerIdx, int buttonIdx,
+        Rect column, List<GameObject> objects, GUIContent title, string dragHint)
+    {
+        void Change(string undoName, System.Action edit)
+        {
+            Undo.RecordObject(gen, undoName);
+            edit();
+            PrefabUtility.RecordPrefabInstancePropertyModifications(gen);
+            EditorUtility.SetDirty(gen);
+            serializedObject.Update();
+            if (previewLayerIndex == layerIdx && previewButtonIndex == buttonIdx)
+                RefreshPreview(gen, layerData);
+        }
+
+        GUI.Label(new Rect(column.x, column.y, column.width, 18), title, EditorStyles.miniBoldLabel);
+        float y = column.y + 18;
+        for (int j = 0; j < objects.Count; j++, y += 20)
+        {
+            int row = j;
+            EditorGUI.BeginChangeCheck();
+            var changed = (GameObject)EditorGUI.ObjectField(
+                new Rect(column.x, y, column.width - 27, 18), objects[row], typeof(GameObject), true);
+            if (EditorGUI.EndChangeCheck())
+                Change("Change Linked Object", () => objects[row] = changed);
+
+            if (GUI.Button(new Rect(column.xMax - 25, y, 25, 18), "-"))
+            {
+                Change("Remove Linked Object", () => objects.RemoveAt(row));
+                GUIUtility.ExitGUI();
+            }
+        }
+
+        Rect dropRect = new Rect(column.x, y, column.width, 22);
+        Color originalColor = GUI.backgroundColor;
+        GUI.backgroundColor = DiNeEditorUI.Mint;
+        GUI.Box(dropRect, dragHint, EditorStyles.helpBox);
+        GUI.backgroundColor = originalColor;
+        HandleDragDrop(dropRect, dropped => Change("Add Linked Objects", () => objects.AddRange(dropped)));
     }
 
     private void HandleDragDrop(Rect dropArea, System.Action<List<GameObject>> onDrop)

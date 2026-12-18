@@ -1,12 +1,19 @@
 # 🎭 Di Ne Tool — VRChat Avatar Editor Suite
 
-VRChat 아바타의 편집, 메뉴 제작, 라이팅, 최적화, 아이콘·스크린샷 제작, VRM 변환 준비를 한곳에서 처리하는 **Unity Editor 도구 모음**입니다.
+VRChat 아바타의 편집, 메뉴 제작, 라이팅, 최적화, 아이콘·스크린샷 제작을 한곳에서 처리하는 **Unity Editor 도구 모음**입니다.
 
 ![Unity 2022.3](https://img.shields.io/badge/Unity-2022.3_LTS%2B-black?logo=unity&style=flat)
-![Version 1.9.0](https://img.shields.io/badge/Version-1.9.0-30D1C2?style=flat)
+![Version 2.0.0](https://img.shields.io/badge/Version-2.0.0-30D1C2?style=flat)
 ![Languages](https://img.shields.io/badge/UI-EN%20%2F%20KO%20%2F%20JP-4C9BD6?style=flat)
 
-> 대부분의 도구는 English / 한국어 / 日本語 UI를 지원합니다. 기능에 따라 lilToon, Poiyomi, NDMF, Modular Avatar, UniVRM을 함께 사용할 수 있습니다.
+> 대부분의 도구는 English / 한국어 / 日本語 UI를 지원합니다. 기능에 따라 lilToon, Poiyomi, NDMF, Modular Avatar를 함께 사용할 수 있습니다.
+
+### 2.0.0 변경 사항
+
+- Multi Dresser: 의상별 '함께 꺼질 오브젝트' 칸을 추가했습니다. 해당 의상을 입으면 꺼지고, 그 칸에 넣지 않은 다른 의상에서는 자동으로 켜집니다. '함께 켜질 오브젝트'와 나란히 두 칸으로 표시합니다.
+- 패키지 패처: 임포트 전에 패키지 안의 스크립트·DLL·실행 파일을 악성 코드 패턴으로 검사하는 보안 검사를 추가했습니다. 위험 패키지는 임포트 전에 확인 창이 뜨며, '선택 항목 미리 검사'로 임포트 없이 확인할 수 있습니다.
+- 임포트 감시: 패키지 패처를 거치지 않고 Assets에 들어온 위험 파일도 코드가 로드되기 전에 `Library/DiNeQuarantine`으로 격리하고 경고 창을 띄웁니다. `DiNe → EX → Security Quarantine`에서 확인·복원할 수 있습니다.
+- Extra Modifier: VRM 준비 기능(UniVRM 연동, MToon 변환, 사전 점검)을 제거했습니다. 기능 이식은 그대로 사용할 수 있습니다.
 
 ### 1.9.0 변경 사항
 
@@ -113,7 +120,6 @@ https://dine-png.github.io/Di_Ne_Tool/index.json
 - NDMF 1.8 이상
 - Modular Avatar 1.15.1 이상
 - lilToon / Poiyomi: 해당 셰이더용 기능을 사용할 때 필요
-- UniVRM: Extra Modifier의 SpringBone 변환, MToon 변환, VRM 내보내기 연동에 필요
 
 VCC / VPM으로 설치하면 package dependency에 등록된 VRChat SDK, NDMF, Modular Avatar가 함께 해결됩니다.
 
@@ -134,7 +140,7 @@ VCC / VPM으로 설치하면 package dependency에 등록된 VRChat SDK, NDMF, M
 | Remove Mesh In Box | Renderer 오브젝트에 `Add Component → DiNe → Remove Mesh In Box` | 박스 안/밖 폴리곤을 빌드 시 제거 |
 | Package Patcher | `DiNe → EX → Package Patcher` | 여러 Unity 패키지 일괄 설치·정리 |
 | Asset Cleaner | `DiNe → EX → Asset Cleaner` | 선택한 씬에서 쓰지 않는 에셋 찾기 |
-| Extra Modifier | `DiNe → EX → Extra Modifier` | 수정 FBX에 프리팹 기능 이식, VRM 준비 |
+| Extra Modifier | `DiNe → EX → Extra Modifier` | 수정 FBX에 프리팹 기능 이식 |
 
 ---
 
@@ -415,7 +421,7 @@ Hierarchy에서 하나 이상의 오브젝트를 선택한 뒤 다음 메뉴를 
 
 ---
 
-## 🧩 Extra Modifier — 기능 이식과 VRM 준비
+## 🧩 Extra Modifier — 기능 이식
 
 ### 필살 복사붙여넣기술
 
@@ -431,31 +437,6 @@ Modular Avatar, PhysBone, Collider, Constraint 등 직렬화된 컴포넌트와 
 계층 경로로 먼저 대응하고, 계층이 달라졌다면 양쪽에서 유일한 이름만으로 대응합니다. 기존 루트와 본, 메시 오브젝트의 배치와 부모는 바꾸지 않습니다. 새로 추가한 오브젝트는 대상 부모의 기존 배치를 유지한 채 원본의 로컬 트랜스폼을 적용합니다.
 
 대응할 수 없는 내부 참조와 컴포넌트는 결과에 표시됩니다. Missing Script는 복사할 수 없으며, 컨트롤러 에셋의 애니메이션 경로·쉐이프키 이름은 자동 수정하지 않으므로 합치거나 삭제한 메시의 연결은 직접 확인해야 합니다.
-
-### VRM 준비
-
-VRChat 아바타를 UniVRM으로 넘기기 전에 정리하는 작업 흐름을 제공합니다.
-
-### 가장 안전한 흐름
-
-1. **VRM 대상**에 아바타를 지정합니다.
-2. PhysBone 처리 방식을 **변환 / 삭제 / 유지** 중에서 고릅니다.
-3. MToon으로 옮길 Normal Map, MatCap, Emission, 그림자 색, Outline, Rim Light를 선택합니다.
-4. 필요하면 자동 처리에 머티리얼 변환과 UniVRM T-Pose 고정을 포함합니다.
-5. **복사본에 전체 자동 처리**를 누릅니다.
-6. **사전 점검 실행**으로 Humanoid, Root Transform, Missing Script, PhysBone, 비호환 컴포넌트·셰이더를 확인합니다.
-7. UniVRM의 Freeze T-Pose, MeshUtility, VRM 0.x / 1.0 Exporter로 이어서 작업합니다.
-
-전체 자동 처리는 작업 복사본을 만든 뒤 다음을 순서대로 수행합니다.
-
-- 이름이 같은 의상·헤어 본을 대응하는 아바타 본 아래로 병합
-- VRC PhysBone과 Collider를 UniVRM 0.x SpringBone으로 변환하거나 선택에 따라 삭제/유지
-- 가능한 정적 VRC Constraint를 Unity Constraint로 변환
-- Modular Avatar, NDMF, VRC 등 VRM 비호환 MonoBehaviour 정리
-- lilToon, Poiyomi, Standard 계열 머티리얼을 MToon으로 변환
-- UniVRM 도구로 넘기기 전 문제 사전 점검
-
-> 각 단계의 개별 버튼은 지정한 오브젝트를 직접 수정합니다. 원본을 보존하려면 **복사본에 전체 자동 처리**를 사용하세요. 캡슐형 PhysBone Collider는 여러 Sphere로 근사되며, VRM 0.x에 없는 Plane Collider는 건너뜁니다.
 
 ---
 

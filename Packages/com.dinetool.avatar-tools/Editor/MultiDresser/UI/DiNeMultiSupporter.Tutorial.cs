@@ -537,7 +537,7 @@ public partial class DiNeMultiSupporter
                 return;
             case TutorialStep.LinkedObjects:
                 title = Localized("Add linked objects", "연결 오브젝트 추가", "連動対象を追加");
-                body = Localized("Linked objects switch ON with this outfit, such as matching shoes or a bag. Drag those accessories here so the outfit button controls the whole set together.", "연결 오브젝트는 어울리는 신발·가방처럼 이 의상과 함께 켜질 대상입니다. 액세서리를 여기에 드래그해 의상 버튼 하나로 세트를 함께 전환하세요.", "連動対象はお揃いの靴やバッグなど、この衣装と一緒にONにする対象です。ここにドラッグして衣装ボタン1つでセット全体を切り替えてください。");
+                body = Localized("Linked objects switch ON with this outfit, such as matching shoes or a bag. Drag those accessories to the left column, and drag anything this outfit should hide to the right column; it stays ON with the other outfits.", "연결 오브젝트는 어울리는 신발·가방처럼 이 의상과 함께 켜질 대상입니다. 액세서리는 왼쪽 칸에, 이 의상을 입을 때 숨길 오브젝트는 오른쪽 칸에 드래그하세요. 오른쪽 칸의 오브젝트는 다른 의상에서 자동으로 켜집니다.", "連動対象はお揃いの靴やバッグなど、この衣装と一緒にONにする対象です。左の欄にドラッグし、この衣装で隠したい対象は右の欄にドラッグしてください。右の欄の対象は他の衣装では自動でONになります。");
                 return;
             case TutorialStep.Materials:
                 title = Localized("Add a material swap", "마테리얼 교체 추가", "マテリアル交換を追加");

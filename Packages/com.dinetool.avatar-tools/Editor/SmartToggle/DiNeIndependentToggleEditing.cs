@@ -31,7 +31,7 @@ public static class DiNeIndependentToggleEditing
             {
                 if (layer == null) continue;
                 if (layer.targets.Contains(go)) return false;
-                foreach (var linked in layer.linkedObjects)
+                foreach (var linked in layer.linkedObjects.Concat(layer.hiddenObjects))
                     if (linked != null && linked.objects.Contains(go)) return false;
             }
         }

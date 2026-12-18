@@ -30,6 +30,9 @@ public partial class DiNePackagePatcher : EditorWindow
         public string ContainerChain; // 중첩 압축일 때 거쳐 온 안쪽 압축 파일명 ("inner.zip › deep.rar")
         public int    ZipCodePage = 65001; // ZIP 항목 이름을 읽은 인코딩
 
+        public int    ScanLevel = -1; // 보안 검사 결과 (-1: 아직 검사 안 함)
+        public List<DiNePackageScanner.Finding> ScanFindings = new List<DiNePackageScanner.Finding>();
+
         public PackageItem(string sourcePath, string displayName, bool isFromZip, string packagePathInZip = null)
         {
             SourcePath       = sourcePath;
@@ -446,6 +449,8 @@ public partial class DiNePackagePatcher : EditorWindow
     private static readonly Color ColDone   = new Color(0.40f, 0.85f, 0.55f);
     private static readonly Color ColFail   = new Color(0.90f, 0.40f, 0.40f);
     private static readonly Color ColSub    = new Color(0.60f, 0.60f, 0.60f);
+    private static readonly Color ColWarn   = new Color(0.95f, 0.75f, 0.30f);
+    private Vector2 securityScrollPos;
 
     [MenuItem("DiNe/EX/Package Patcher", false, 100)]
     public static void ShowWindow()
@@ -665,6 +670,15 @@ public partial class DiNePackagePatcher : EditorWindow
                         { fontSize = 11, clipping = TextClipping.Clip, normal = { textColor = nameColor } },
                         GUILayout.ExpandWidth(true));
 
+                    // 보안 검사 결과
+                    if (item.ScanLevel >= DiNePackageScanner.LevelWarning)
+                    {
+                        var top = item.ScanFindings.OrderByDescending(f => f.Level).FirstOrDefault();
+                        GUILayout.Label(new GUIContent(LevelIcon(item.ScanLevel), top != null ? DiNePackageScanner.Describe(top, (int)language) : ""),
+                            new GUIStyle(EditorStyles.miniLabel) { alignment = TextAnchor.MiddleCenter, normal = { textColor = LevelColor(item.ScanLevel) } },
+                            GUILayout.Width(18));
+                    }
+
                     // 진행 중 표시
                     if (isImporting && item.Id == inFlightId)
                         GUILayout.Label("…", new GUIStyle(EditorStyles.miniLabel)
@@ -707,6 +721,11 @@ public partial class DiNePackagePatcher : EditorWindow
             guidedTutorial.Draw("Rows");
             guidedTutorial.Draw("Bulk");
             guidedTutorial.Draw("Remove");
+
+            GUILayout.Space(5);
+            DrawSecurityCard(isImporting);
+            guidedTutorial.Anchor("Security", GUILayoutUtility.GetLastRect());
+            guidedTutorial.Draw("Security");
 
             GUILayout.Space(3);
 
@@ -1223,6 +1242,7 @@ public partial class DiNePackagePatcher : EditorWindow
             before   = organizeIntoFolder ? EnumerateTopLevelAssets() : new List<string>(),
         };
         var predictedRoots = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
+        var preparedItems  = new List<KeyValuePair<PackageItem, string>>();
 
         try
         {
@@ -1230,25 +1250,34 @@ public partial class DiNePackagePatcher : EditorWindow
             {
                 var item = targets[i];
                 EditorUtility.DisplayProgressBar("Package Patcher",
-                    $"준비 중: {Path.GetFileName(item.DisplayName)}", (float)i / targets.Count);
+                    $"{UI_TEXT[35]}: {Path.GetFileName(item.DisplayName)}", (float)i / targets.Count);
 
                 string prepared = PreparePackageFile(item);
                 if (string.IsNullOrEmpty(prepared)) { item.IsFailed = true; continue; }
 
-                state.queue.Add(prepared);
-                state.queueId.Add(item.Id);
-                if (organizeIntoFolder)
-                {
-                    var packageRoots = GetPackageRootFolders(prepared, out bool parseFailed, state);
-                    foreach (var r in packageRoots) predictedRoots.Add(r);
-                    if (parseFailed) state.parseFailed = true;
-                }
+                // 스크립트는 임포트 직후 컴파일되며 바로 실행되므로 반드시 임포트 전에 검사한다.
+                ApplyScan(item, prepared);
+                preparedItems.Add(new KeyValuePair<PackageItem, string>(item, prepared));
             }
         }
         finally
         {
             EditorUtility.ClearProgressBar();
             ReleaseAssemblyReloadLock();
+        }
+
+        if (!ConfirmSecurity(preparedItems)) { statusMessage = UI_TEXT[42]; return; }
+
+        foreach (var pair in preparedItems)
+        {
+            state.queue.Add(pair.Value);
+            state.queueId.Add(pair.Key.Id);
+            if (organizeIntoFolder)
+            {
+                var packageRoots = GetPackageRootFolders(pair.Value, out bool parseFailed, state);
+                foreach (var r in packageRoots) predictedRoots.Add(r);
+                if (parseFailed) state.parseFailed = true;
+            }
         }
 
         state.roots.AddRange(predictedRoots);
@@ -1266,6 +1295,143 @@ public partial class DiNePackagePatcher : EditorWindow
             : $"[DiNe] StartImport: {state.total}개 큐 (폴더 지정 없이 원래 경로로 연속 임포트)");
         StartDriver();
     }
+
+    // ── 보안 검사 ──
+
+    private void ApplyScan(PackageItem item, string packagePath)
+    {
+        var res = DiNePackageScanner.Scan(packagePath);
+        item.ScanLevel    = res.Level;
+        item.ScanFindings = res.Findings;
+        foreach (var f in res.Findings)
+        {
+            if (f.Level < DiNePackageScanner.LevelWarning) continue;
+            string msg = $"[DiNe] {UI_TEXT[36]} · {item.DisplayName}\n{f.Path} — {DiNePackageScanner.Describe(f, (int)language)}";
+            if (f.Level >= DiNePackageScanner.LevelDanger) Debug.LogError(msg);
+            else Debug.LogWarning(msg);
+        }
+    }
+
+    /// <summary>위험 패키지가 있으면 임포트 전에 묻는다. false 면 임포트 취소.</summary>
+    private bool ConfirmSecurity(List<KeyValuePair<PackageItem, string>> prepared)
+    {
+        var danger = prepared.Where(p => p.Key.ScanLevel >= DiNePackageScanner.LevelDanger).ToList();
+        if (danger.Count == 0) return true;
+
+        var sb = new StringBuilder();
+        sb.AppendLine(string.Format(UI_TEXT[38], danger.Count));
+        sb.AppendLine();
+        foreach (var p in danger.Take(5))
+        {
+            sb.AppendLine($"⛔ {Path.GetFileName(p.Key.DisplayName)}");
+            foreach (var f in p.Key.ScanFindings.Where(f => f.Level >= DiNePackageScanner.LevelDanger).Take(3))
+                sb.AppendLine($"   • {DiNePackageScanner.Describe(f, (int)language)}\n      {f.Path}");
+        }
+        sb.AppendLine();
+        sb.Append(UI_TEXT[39]);
+
+        int choice = EditorUtility.DisplayDialogComplex(UI_TEXT[37], sb.ToString(), UI_TEXT[40], UI_TEXT[27], UI_TEXT[41]);
+        if (choice == 1) return false;
+        if (choice == 0)
+        {
+            foreach (var p in danger) { p.Key.IsSelected = false; prepared.Remove(p); }
+            Debug.LogWarning($"[DiNe] {UI_TEXT[36]}: {danger.Count} → {UI_TEXT[40]}");
+        }
+        else
+        {
+            // 사용자가 허용한 내용은 임포트 후 자동 감시(DiNeImportGuard)가 다시 격리하지 않게 한다.
+            DiNeImportGuard.Trust(danger.SelectMany(p => p.Key.ScanFindings).Select(f => f.Hash));
+            Debug.LogWarning($"[DiNe] {UI_TEXT[36]}: {UI_TEXT[41]} ({danger.Count})");
+        }
+        return true;
+    }
+
+    /// <summary>임포트하지 않고 선택 항목만 검사한다.</summary>
+    private void ScanSelected()
+    {
+        var targets = foundPackages.Where(p => p.IsSelected).ToList();
+        if (targets.Count == 0) return;
+        if (!Directory.Exists(tempExtractPath)) Directory.CreateDirectory(tempExtractPath);
+        try
+        {
+            for (int i = 0; i < targets.Count; i++)
+            {
+                var item = targets[i];
+                EditorUtility.DisplayProgressBar("Package Patcher",
+                    $"{UI_TEXT[35]}: {Path.GetFileName(item.DisplayName)}", (float)i / targets.Count);
+                string prepared = PreparePackageFile(item);
+                if (string.IsNullOrEmpty(prepared)) continue;
+                ApplyScan(item, prepared);
+                // 검사용으로 복사한 파일만 지운다. 압축에서 미리 꺼낸 캐시는 임포트 때 다시 쓴다.
+                if (Path.GetFileName(prepared).StartsWith("SafeImport_"))
+                    try { File.Delete(prepared); } catch { }
+            }
+        }
+        finally { EditorUtility.ClearProgressBar(); }
+        Repaint();
+    }
+
+    private void DrawSecurityCard(bool isImporting)
+    {
+        EditorGUILayout.BeginVertical(DiNeEditorUI.CardStyle);
+        EditorGUILayout.LabelField(UI_TEXT[36], EditorStyles.boldLabel);
+        GUILayout.Space(3);
+
+        var scanned = foundPackages.Where(p => p.ScanLevel >= 0).ToList();
+        if (scanned.Count == 0)
+        {
+            EditorGUILayout.LabelField(UI_TEXT[43], EditorStyles.wordWrappedMiniLabel);
+        }
+        else
+        {
+            int danger  = scanned.Count(p => p.ScanLevel >= DiNePackageScanner.LevelDanger);
+            int warning = scanned.Count(p => p.ScanLevel == DiNePackageScanner.LevelWarning);
+            int clean   = scanned.Count - danger - warning;
+            EditorGUILayout.LabelField(string.Format(UI_TEXT[46], danger, warning, clean), new GUIStyle(EditorStyles.boldLabel)
+                { normal = { textColor = danger > 0 ? ColFail : warning > 0 ? ColWarn : ColDone } });
+
+            var flagged = scanned.Where(p => p.ScanFindings != null && p.ScanFindings.Count > 0)
+                                 .OrderByDescending(p => p.ScanLevel).ToList();
+            if (flagged.Count == 0)
+            {
+                EditorGUILayout.LabelField(UI_TEXT[47], EditorStyles.wordWrappedMiniLabel);
+            }
+            else
+            {
+                int lines = flagged.Sum(p => 1 + p.ScanFindings.Count * 2);
+                securityScrollPos = EditorGUILayout.BeginScrollView(securityScrollPos, GUILayout.Height(Mathf.Clamp(lines * 15f + 6f, 40f, 170f)));
+                var pathStyle = new GUIStyle(EditorStyles.miniLabel) { normal = { textColor = ColSub }, clipping = TextClipping.Clip };
+                foreach (var item in flagged)
+                {
+                    GUILayout.Label($"{LevelIcon(item.ScanLevel)}  {Path.GetFileName(item.DisplayName)}",
+                        new GUIStyle(EditorStyles.miniBoldLabel) { normal = { textColor = LevelColor(item.ScanLevel) } });
+                    foreach (var f in item.ScanFindings.OrderByDescending(f => f.Level))
+                    {
+                        GUILayout.Label($"    • {DiNePackageScanner.Describe(f, (int)language)}",
+                            new GUIStyle(EditorStyles.miniLabel) { normal = { textColor = LevelColor(f.Level) }, clipping = TextClipping.Clip });
+                        GUILayout.Label(new GUIContent($"       {f.Path}", f.Path), pathStyle);
+                    }
+                }
+                EditorGUILayout.EndScrollView();
+            }
+        }
+
+        GUILayout.Space(3);
+        using (new EditorGUI.DisabledScope(isImporting || !foundPackages.Any(p => p.IsSelected)))
+        {
+            if (GUILayout.Button(UI_TEXT[45], GUILayout.Height(DiNeEditorUI.CompactButtonHeight)))
+                ScanSelected();
+        }
+        GUILayout.Space(2);
+        EditorGUILayout.LabelField(UI_TEXT[44], EditorStyles.wordWrappedMiniLabel);
+        EditorGUILayout.EndVertical();
+    }
+
+    private static string LevelIcon(int level)
+        => level >= DiNePackageScanner.LevelDanger ? "⛔" : level >= DiNePackageScanner.LevelWarning ? "⚠" : "ℹ";
+
+    private static Color LevelColor(int level)
+        => level >= DiNePackageScanner.LevelDanger ? ColFail : level >= DiNePackageScanner.LevelWarning ? ColWarn : ColSub;
 
     /// <summary>선택 항목을 ASCII 임시 경로의 .unitypackage 로 준비한다. 실패 시 null.</summary>
     private string PreparePackageFile(PackageItem item)
@@ -1730,6 +1896,19 @@ public partial class DiNePackagePatcher : EditorWindow
                     /* 32 */ "폴더를 강제로 이동하지 않고 패키지 원래 경로 그대로 연속 임포트합니다.",
                     /* 33 */ "임포트 후 새로 생성된 최상위 폴더를 지정한 폴더 안으로 모아 정리합니다.",
                     /* 34 */ "폴더를 강제 이동하지 않고 패키지 원래 경로 그대로 연속 임포트합니다. 스크립트 포함 패키지나 기존 폴더와 연계된 파일이 고장 나는 것을 방지합니다.",
+                    /* 35 */ "준비·검사 중",
+                    /* 36 */ "🛡 보안 검사",
+                    /* 37 */ "위험한 패키지 감지",
+                    /* 38 */ "{0}개 패키지에서 악성 코드로 의심되는 패턴을 찾았습니다.",
+                    /* 39 */ "임포트하면 Unity가 스크립트를 컴파일하는 즉시 실행될 수 있습니다. 공식 판매처에서 받은 파일인지 확인할 수 없다면 제외하세요.",
+                    /* 40 */ "위험 패키지 제외하고 임포트",
+                    /* 41 */ "위험을 알고 모두 임포트",
+                    /* 42 */ "보안 검사 후 임포트를 취소했습니다.",
+                    /* 43 */ "임포트 직전에 패키지 안의 스크립트·DLL·실행 파일을 Unity에 넣기 전 상태로 검사합니다. 위험 패턴이 있으면 임포트 전에 확인 창이 뜹니다. 패키지 패쳐를 거치지 않은 임포트도 자동으로 감시해 위험 파일을 격리하고 경고 창을 띄웁니다.",
+                    /* 44 */ "패턴 기반 검사라 모든 악성 코드를 잡지는 못합니다. 출처를 알 수 없는 패키지는 항상 주의하세요.",
+                    /* 45 */ "🛡 선택 항목 미리 검사",
+                    /* 46 */ "위험 {0}  ·  주의 {1}  ·  이상 없음 {2}",
+                    /* 47 */ "검사한 패키지에서 의심스러운 패턴을 찾지 못했습니다.",
                 };
                 break;
             case LanguagePreset.Japanese:
@@ -1768,6 +1947,19 @@ public partial class DiNePackagePatcher : EditorWindow
                     /* 32 */ "フォルダを強制移動せず、パッケージ本来のパスへそのまま連続インポートします。",
                     /* 33 */ "インポート後に新しく作成された最上位フォルダを指定フォルダ内へまとめて整理します。",
                     /* 34 */ "フォルダを強制移動せずパッケージ本来のパスへそのまま連続インポートします。スクリプトを含むパッケージや既存フォルダと連携するファイルの破損を防ぎます。",
+                    /* 35 */ "準備・検査中",
+                    /* 36 */ "🛡 セキュリティ検査",
+                    /* 37 */ "危険なパッケージを検出",
+                    /* 38 */ "{0} 個のパッケージでマルウェアの疑いがあるパターンが見つかりました。",
+                    /* 39 */ "インポートすると、Unityがスクリプトをコンパイルした直後に実行される可能性があります。公式の販売元から入手したか確認できない場合は除外してください。",
+                    /* 40 */ "危険なパッケージを除外してインポート",
+                    /* 41 */ "危険を承知ですべてインポート",
+                    /* 42 */ "セキュリティ検査の後、インポートを取り消しました。",
+                    /* 43 */ "インポート直前に、パッケージ内のスクリプト・DLL・実行ファイルをUnityへ入れる前の状態で検査します。危険なパターンがあればインポート前に確認ダイアログを表示します。Package Patcherを通さないインポートも自動で監視し、危険なファイルを隔離して警告ウィンドウを表示します。",
+                    /* 44 */ "パターンによる検査のため、すべてのマルウェアを検出できるわけではありません。出所不明のパッケージには常に注意してください。",
+                    /* 45 */ "🛡 選択項目を事前検査",
+                    /* 46 */ "危険 {0}  ·  注意 {1}  ·  問題なし {2}",
+                    /* 47 */ "検査したパッケージに疑わしいパターンは見つかりませんでした。",
                 };
                 break;
             default:
@@ -1806,6 +1998,19 @@ public partial class DiNePackagePatcher : EditorWindow
                     /* 32 */ "Imports packages sequentially into their original paths without moving folders.",
                     /* 33 */ "Moves newly created top-level folders into the target folder after importing.",
                     /* 34 */ "Imports packages sequentially into their original paths without moving folders. Prevents breakage for packages with scripts or files linked to existing folders.",
+                    /* 35 */ "Preparing & scanning",
+                    /* 36 */ "🛡 Security Scan",
+                    /* 37 */ "Dangerous Package Detected",
+                    /* 38 */ "Found patterns that look like malware in {0} package(s).",
+                    /* 39 */ "If imported, these scripts can run as soon as Unity compiles them. Exclude them unless you can confirm the file came from the official store.",
+                    /* 40 */ "Import Without Dangerous Packages",
+                    /* 41 */ "Import All Anyway",
+                    /* 42 */ "Import cancelled after the security scan.",
+                    /* 43 */ "Right before import, scripts, DLLs and executables inside each package are scanned before anything enters Unity. If a dangerous pattern is found, you are asked before importing. Imports that bypass Package Patcher are also watched automatically: dangerous files are quarantined and a warning window opens.",
+                    /* 44 */ "This is a pattern-based scan and cannot catch every kind of malware. Always be careful with packages from unknown sources.",
+                    /* 45 */ "🛡 Scan Selected Now",
+                    /* 46 */ "Danger {0}  ·  Caution {1}  ·  Clean {2}",
+                    /* 47 */ "No suspicious patterns were found in the scanned packages.",
                 };
                 break;
         }
